@@ -24,9 +24,16 @@
                 <video id="video-player" style="width:100%;height:100%;" controls autoplay></video>
             </div>
             <div class="video-info">
-                <div class="video-title" id="current-stream-title">Stream Title</div>
-                <div style="color:var(--text-dim);font-size:0.9rem;" id="current-stream-desc">Info</div>
-                <div id="drm-badge" style="display:none;margin-top:8px;padding:3px 8px;background:rgba(0,242,254,0.2);border:1px solid var(--primary);color:var(--primary);border-radius:4px;font-size:0.75rem;width:fit-content;">DRM Protected</div>
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; width:100%;">
+                    <div>
+                        <div class="video-title" id="current-stream-title">Stream Title</div>
+                        <div style="color:var(--text-dim);font-size:0.9rem;" id="current-stream-desc">Info</div>
+                        <div id="drm-badge" style="display:none;margin-top:8px;padding:3px 8px;background:rgba(0,242,254,0.2);border:1px solid var(--primary);color:var(--primary);border-radius:4px;font-size:0.75rem;width:fit-content;">DRM Protected</div>
+                    </div>
+                    <select id="quality-selector" onchange="changeQuality(this.value)" style="display:none; padding:6px 12px; background:rgba(255,255,255,0.1); border:1px solid rgba(0,242,254,0.3); color:#fff; border-radius:6px; font-family:'Inter',sans-serif; outline:none; cursor:pointer; font-size:0.85rem;">
+                        <option value="auto" style="background:#111; color:#fff;">Auto Quality</option>
+                    </select>
+                </div>
             </div>
         </div>
     </div>
@@ -152,6 +159,22 @@
             return drm;
         }
 
+        function changeQuality(value) {
+            console.log(`[Quality] Changing to: ${value}`);
+            if (hlsInstance) {
+                hlsInstance.currentLevel = value === 'auto' ? -1 : parseInt(value);
+            } else if (shakaInstance) {
+                if (value === 'auto') {
+                    shakaInstance.configure({ abr: { enabled: true } });
+                } else {
+                    shakaInstance.configure({ abr: { enabled: false } });
+                    const tracks = shakaInstance.getVariantTracks();
+                    const track = tracks.find(t => t.id == value);
+                    if (track) shakaInstance.selectVariantTrack(track, true);
+                }
+            }
+        }
+
         // Initialize Shaka Player
         async function initShaka() {
             if (shakaInstance) { await shakaInstance.destroy(); shakaInstance = null; }
@@ -179,9 +202,21 @@
                 });
                 hlsInstance.loadSource(proxyUrl);
                 hlsInstance.attachMedia(video);
-                hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+                hlsInstance.on(Hls.Events.MANIFEST_PARSED, (event, data) => {
                     console.log('[HLS] Manifest parsed! Playing...');
                     video.play();
+                    
+                    const qs = document.getElementById('quality-selector');
+                    if (data.levels && data.levels.length > 1) {
+                        qs.style.display = 'block';
+                        data.levels.forEach((level, index) => {
+                            const option = document.createElement('option');
+                            option.value = index;
+                            option.textContent = level.height ? `${level.height}p` : `${Math.round(level.bitrate / 1024)} kbps`;
+                            option.style.background = '#111'; option.style.color = '#fff';
+                            qs.appendChild(option);
+                        });
+                    }
                 });
                 hlsInstance.on(Hls.Events.ERROR, (event, data) => {
                     if (data.fatal) {
@@ -223,6 +258,30 @@
                 await shakaInstance.load(proxyUrl);
                 video.play();
                 console.log('[Shaka] DASH loaded!');
+
+                const qs = document.getElementById('quality-selector');
+                const tracks = shakaInstance.getVariantTracks();
+                const videoTracks = tracks.filter(t => t.type === 'variant' && t.videoId);
+                
+                const uniqueHeights = new Set();
+                const uniqueTracks = videoTracks.filter(t => {
+                    if (t.height && !uniqueHeights.has(t.height)) {
+                        uniqueHeights.add(t.height);
+                        return true;
+                    }
+                    return false;
+                }).sort((a, b) => a.height - b.height);
+
+                if (uniqueTracks.length > 1) {
+                    qs.style.display = 'block';
+                    uniqueTracks.forEach(track => {
+                        const option = document.createElement('option');
+                        option.value = track.id;
+                        option.textContent = `${track.height}p`;
+                        option.style.background = '#111'; option.style.color = '#fff';
+                        qs.appendChild(option);
+                    });
+                }
             } catch (e) {
                 console.error('[Shaka Load Error]', e.code, e.message);
                 document.getElementById('current-stream-desc').textContent = `DASH Error ${e.code}: ${e.message}`;
@@ -234,6 +293,11 @@
             document.getElementById('current-stream-title').textContent = title || 'Stream';
             document.getElementById('current-stream-desc').textContent = desc || '';
             document.getElementById('drm-badge').style.display = drm ? 'block' : 'none';
+            
+            const qs = document.getElementById('quality-selector');
+            qs.style.display = 'none';
+            qs.innerHTML = '<option value="auto" style="background:#111; color:#fff;">Auto Quality</option>';
+            
             modal.classList.add('active');
 
             const { baseUrl, pipe } = parseStreamUrl(rawUrl);
