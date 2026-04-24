@@ -30,14 +30,17 @@ function getHeadersForUrl(url, pipePart) {
                     else headers[k] = v;
                 });
             } else {
-                const params = new URLSearchParams(cleaned);
-                for (const [k, v] of params.entries()) {
-                    const lk = k.toLowerCase();
-                    if (lk === 'user-agent') headers['User-Agent'] = v;
-                    else if (lk === 'referer') headers['Referer'] = v;
-                    else if (lk === 'cookie') headers['Cookie'] = v;
-                    else if (lk === 'origin') headers['Origin'] = v;
-                    else headers[k] = v;
+                const parts = cleaned.split('&');
+                for (const part of parts) {
+                    const idx = part.indexOf('=');
+                    if (idx === -1) continue;
+                    const k = part.substring(0, idx).toLowerCase();
+                    const v = part.substring(idx + 1);
+                    if (k === 'user-agent') headers['User-Agent'] = decodeURIComponent(v);
+                    else if (k === 'referer') headers['Referer'] = decodeURIComponent(v);
+                    else if (k === 'cookie') headers['Cookie'] = v; // Do not decode cookie, Akamai needs exact %2f
+                    else if (k === 'origin') headers['Origin'] = decodeURIComponent(v);
+                    else headers[k] = decodeURIComponent(v);
                 }
             }
         } catch (e) { console.error('[Header Parse Error]', e.message); }
