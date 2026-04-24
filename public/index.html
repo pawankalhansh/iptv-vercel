@@ -45,6 +45,22 @@
         </header>
 
         <section class="glass-card api-section">
+            <h2 style="color:#00f2fe; margin-bottom:10px; cursor:pointer; font-size:1.1rem; border-bottom:1px solid rgba(0,242,254,0.3); padding-bottom:5px;" onclick="document.getElementById('proxy-settings').style.display = document.getElementById('proxy-settings').style.display==='none' ? 'block' : 'none'">⚙️ Cloud Proxy Routing (Click to expand)</h2>
+            <div id="proxy-settings" style="display:none; margin-bottom:30px; padding:15px; border:1px dashed rgba(0,242,254,0.3); border-radius:8px; background:rgba(0,0,0,0.2);">
+                <p style="font-size:0.8rem; color:var(--text-dim); margin-top:0; margin-bottom:15px;">Hotstar uses Railway automatically. Others use Vercel automatically.</p>
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <span style="min-width:110px; color:#ffa500; font-size:0.85rem; font-weight:bold;">Vercel (India):</span>
+                        <input type="text" id="vercel-url" placeholder="https://your-vercel.vercel.app" style="flex:1; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); color:#fff; padding:6px; border-radius:4px; font-family:'Fira Code',monospace; font-size:0.8rem;">
+                    </div>
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <span style="min-width:110px; color:#00f2fe; font-size:0.85rem; font-weight:bold;">Railway (US):</span>
+                        <input type="text" id="railway-url" placeholder="https://your-railway.up.railway.app" style="flex:1; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); color:#fff; padding:6px; border-radius:4px; font-family:'Fira Code',monospace; font-size:0.8rem;">
+                    </div>
+                    <button class="copy-btn" onclick="saveProxySettings()" style="background:rgba(0,242,254,0.2); color:#00f2fe; border:1px solid #00f2fe; align-self:flex-end; padding:5px 15px; font-size:0.8rem;">Save Routing</button>
+                </div>
+            </div>
+
             <h2>1. Custom JSON Source</h2>
             <div class="api-url-box" style="margin-bottom:20px;border:1px solid rgba(255,255,255,0.2);">
                 <input type="text" id="source-url" placeholder="https://example.com/api.json" value="https://fcapi.amitbala1993.workers.dev/" style="flex:1;background:transparent;border:none;color:#fff;font-family:'Fira Code',monospace;outline:none;font-size:0.95rem;padding:10px;">
@@ -134,18 +150,14 @@
                     const proxyUrl = window.location.origin + '/api/drm-key?url=' + encodeURIComponent(drm.key);
                     const resp = await fetch(proxyUrl);
                     const json = await resp.json();
-                    console.log('[DRM] Key response:', json);
-                    // Standard ClearKey format: {keys: [{k, kid}], type}
                     if (json.keys && json.keys.length > 0) {
                         const k = json.keys[0];
-                        // k and kid are base64url encoded — convert to hex
                         function b64urlToHex(b64) {
                             const bin = atob(b64.replace(/-/g,'+').replace(/_/g,'/'));
                             return Array.from(bin).map(c => c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
                         }
                         const kid = b64urlToHex(k.kid || k.keyId || '');
                         const key = b64urlToHex(k.k || k.key || '');
-                        console.log('[DRM] Resolved kid:', kid, 'key:', key);
                         return { type: drm.type, key: kid + ':' + key };
                     }
                     if (json.keyid && json.key) return { type: drm.type, key: json.keyid + ':' + json.key };
@@ -157,6 +169,30 @@
                 }
             }
             return drm;
+        }
+
+        function loadProxySettings() {
+            document.getElementById('vercel-url').value = localStorage.getItem('vercel_proxy') || 'https://iptv-vercel-e5j5emtnd-pawankalhanshs-projects.vercel.app';
+            document.getElementById('railway-url').value = localStorage.getItem('railway_proxy') || 'https://universal-iptv-player-production.up.railway.app';
+        }
+        window.addEventListener('DOMContentLoaded', loadProxySettings);
+
+        function saveProxySettings() {
+            let v = document.getElementById('vercel-url').value.trim();
+            let r = document.getElementById('railway-url').value.trim();
+            if(v.endsWith('/')) v = v.slice(0, -1);
+            if(r.endsWith('/')) r = r.slice(0, -1);
+            localStorage.setItem('vercel_proxy', v || 'https://iptv-vercel-e5j5emtnd-pawankalhanshs-projects.vercel.app');
+            localStorage.setItem('railway_proxy', r || 'https://universal-iptv-player-production.up.railway.app');
+            alert('Cloud Routing Saved!\nHotstar -> Railway\nOthers -> Vercel');
+        }
+
+        function getProxyBase(url) {
+            const vUrl = localStorage.getItem('vercel_proxy') || 'https://iptv-vercel-e5j5emtnd-pawankalhanshs-projects.vercel.app';
+            const rUrl = localStorage.getItem('railway_proxy') || 'https://universal-iptv-player-production.up.railway.app';
+            const lowerUrl = url.toLowerCase();
+            if (lowerUrl.includes('hotstar.com') || lowerUrl.includes('startv')) return rUrl;
+            return vUrl;
         }
 
         function changeQuality(value) {
@@ -187,14 +223,14 @@
         }
 
         // Play HLS stream using HLS.js
-        function playHLS(proxyUrl, pipe) {
+        function playHLS(proxyUrl, pipe, proxyBase) {
             if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
 
             if (Hls.isSupported()) {
                 hlsInstance = new Hls({
                     xhrSetup: function(xhr, url) {
                         if (url.startsWith('http') && !url.includes(window.location.hostname)) {
-                            xhr.open('GET', `${window.location.origin}/proxy?url=${encodeURIComponent(url)}&pipe=${encodeURIComponent(pipe)}`, true);
+                            xhr.open('GET', `${proxyBase}/proxy?url=${encodeURIComponent(url)}&pipe=${encodeURIComponent(pipe)}`, true);
                         }
                     },
                     debug: false,
@@ -231,14 +267,14 @@
         }
 
         // Play DASH stream using Shaka
-        async function playDASH(proxyUrl, pipe, drm) {
+        async function playDASH(proxyUrl, pipe, drm, proxyBase) {
             await initShaka();
 
             // Register proxy filter for all segment requests
             shakaInstance.getNetworkingEngine().registerRequestFilter((type, request) => {
                 const url = request.uris[0];
                 if (url.startsWith('http') && !url.includes(window.location.hostname)) {
-                    request.uris[0] = `${window.location.origin}/proxy?url=${encodeURIComponent(url)}&pipe=${encodeURIComponent(pipe)}`;
+                    request.uris[0] = `${proxyBase}/proxy?url=${encodeURIComponent(url)}&pipe=${encodeURIComponent(pipe)}`;
                 }
             });
 
@@ -301,10 +337,11 @@
             modal.classList.add('active');
 
             const { baseUrl, pipe } = parseStreamUrl(rawUrl);
-            const proxyUrl = `${window.location.origin}/proxy?url=${encodeURIComponent(baseUrl)}&pipe=${encodeURIComponent(pipe)}`;
+            const proxyBase = getProxyBase(baseUrl);
+            const proxyUrl = `${proxyBase}/proxy?url=${encodeURIComponent(baseUrl)}&pipe=${encodeURIComponent(pipe)}`;
 
             console.log('[Player] URL:', baseUrl.substring(0, 80));
-            console.log('[Player] Pipe:', pipe.substring(0, 40));
+            console.log('[Player] Routing through:', proxyBase);
             console.log('[Player] Format:', baseUrl.includes('.mpd') ? 'DASH' : 'HLS');
 
             // Destroy previous players
@@ -314,9 +351,9 @@
 
             // Auto-detect format
             if (baseUrl.includes('.mpd')) {
-                playDASH(proxyUrl, pipe, drm);
+                playDASH(proxyUrl, pipe, drm, proxyBase);
             } else {
-                playHLS(proxyUrl, pipe);
+                playHLS(proxyUrl, pipe, proxyBase);
             }
         }
 
