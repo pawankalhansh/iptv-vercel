@@ -1,11 +1,24 @@
 const express = require('express');
 const axios = require('axios');
+const { assertPublicUrl, checkHostSync } = require('./_url-guard');
+require('./_url-guard').protectAxios(axios);
 const cors = require('cors');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.static('public'));
+// Every endpoint that fetches a ?url= refuses private addresses (localhost, LAN, cloud metadata)
+app.use(['/proxy', '/playlist', '/api/status', '/api/parse-m3u', '/api/scrape', '/api/drm-key'], async (req, res, next) => {
+    const raw = req.query.url;
+    if (!raw) return next();
+    try {
+        await assertPublicUrl(String(raw).split('|')[0]);
+        next();
+    } catch (e) {
+        res.status(400).json({ success: false, error: e.message });
+    }
+});
 
 const DEFAULT_SOURCE = 'https://fcapi.amitbala1993.workers.dev/';
 
